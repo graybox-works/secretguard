@@ -1,6 +1,6 @@
 {
   "name": "secretguard",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Keeps secret values from reaching the model: pasted secrets are stored and replaced with a name before sending, secrets in tool results are masked, and commits and pushes are scanned first",
   "author": {
     "name": "graybox-works"

@@ -530,3 +530,29 @@ test('identifiers and paths in the process environment are not registered as sec
   for (const [name, value] of yes) expect(`${name}: ${envWorthGuarding(name, value, false)}`).toBe(`${name}: true`)
   expect(envWorthGuarding('WT_SESSION', rnd(40, AL, 9), true)).toBe(true)
 })
+
+test('the guessing rule lets through values that are plainly not secrets and still catches random ones', () => {
+  const rules = engine().rules
+  const AL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  const HEX = '0123456789abcdef'
+  const hits = (text: string): string => scanRules(rules, text, 'internal/demo/thing_test.go').map(h => h.rule).join(',')
+  const none = [
+    'apiKey: "unit-test-key-for-the-suite"',
+    'Key: "key-abc123-for-nothing-zz"',
+    'client_secret = "fake-secret-value-here"',
+    `"wallet_token_id": "${[8, 4, 4, 4, 12].map((n, i) => rnd(n, HEX, 40 + i)).join('-')}"`,
+    `oauth_client_id: "${rnd(32, HEX, 31)}"`,
+    `const tokenIds = "${rnd(24, AL, 32)}"`,
+    '"internal/dbx/api_surface_2b.go:apiSurface2bTriggers": "note"',
+    "const KEYSEAL_PREFIX = 'app/prod/keyseal/'",
+    `sourcegraph_rev = "${rnd(40, HEX, 33)}"`,
+  ]
+  for (const text of none) expect(`${text.slice(0, 24)} -> ${hits(text)}`).toBe(`${text.slice(0, 24)} -> `)
+  const some = [
+    `apiKey: "${rnd(40, AL, 34)}"`,
+    `client_secret = "${rnd(32, HEX, 35)}"`,
+    `"wallet_token": "${rnd(36, AL, 36)}"`,
+    ['SOURCEGRAPH_TOKEN', `sgp_${rnd(40, HEX, 37)}`].join('='),
+  ]
+  for (const text of some) expect(hits(text)).not.toBe('')
+})
