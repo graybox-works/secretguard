@@ -5,7 +5,7 @@ import { brand, luhn, scanCards } from '../src/card'
 import { findAll, maskText, nameFor, randomLooking } from '../src/detect'
 import { addedLines, scanPatch } from '../src/gitscan'
 import { relTo, resolvePath, showPath } from '../src/paths'
-import { Registry, appendDotenv, envWorthGuarding, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
+import { Registry, ambientLeftover, appendDotenv, envWorthGuarding, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
 import { entropy, goToJs, loadRules, scanRules, wordyIdentifier } from '../src/rules'
 import { fingerprint, sha256Hex } from '../src/sha256'
 import { commitShape, expandVars, fillBash, fillPowerShell, gitCall, globToRegExp, looksLikeGit, pushShape, readCandidates, simples } from '../src/shell'
@@ -555,4 +555,33 @@ test('the guessing rule lets through values that are plainly not secrets and sti
     ['SOURCEGRAPH_TOKEN', `sgp_${rnd(40, HEX, 37)}`].join('='),
   ]
   for (const text of some) expect(hits(text)).not.toBe('')
+})
+
+test('what the environment mix-up left in the store file is not registered, a path after pwd is not a password; real ones still count', () => {
+  const AL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  const id = [8, 4, 4, 4, 12].map((n, i) => rnd(n, '0123456789abcdef', 50 + i)).join('-')
+  const dir = ['', 'c', 'project', 'demo-app'].join('/')
+  const winDir = ['C:', 'project', 'demo-app', 'src'].join('\\')
+  expect(ambientLeftover('CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS', id)).toBe(true)
+  expect(ambientLeftover('CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS', `${id},${id}`)).toBe(true)
+  expect(ambientLeftover('WT_SESSION', id)).toBe(true)
+  expect(ambientLeftover('PWD', dir)).toBe(true)
+  expect(ambientLeftover('OLDPWD', winDir)).toBe(true)
+  expect(ambientLeftover('DEMO_API_KEY', id)).toBe(false)
+  expect(ambientLeftover('DB_PASSWORD', rnd(14, AL, 56))).toBe(false)
+  expect(ambientLeftover('COOKIE', rnd(40, AL, 57))).toBe(false)
+  const chat = engine().promptRules
+  expect(scanRules(chat, ['PWD', dir].join('=')).length).toBe(0)
+  expect(scanRules(chat, ['pwd', winDir].join(': ')).length).toBe(0)
+  expect(scanRules(chat, ['pwd', `${rnd(10, AL, 58)}9!`].join(': ')).length).toBe(1)
+})
+
+test('an argument with brackets that is not a glob (a sed expression) does not break the path check', () => {
+  const Q = String.fromCharCode(39)
+  const expr = ['s|', Q, 'Bash', Q, '\\],|', Q, 'Bash', Q, ', ...(process.argv[2] ? [', Q, '--plugin-dir', Q, ', process.argv[2]] : [])],|'].join('')
+  const re = globToRegExp(expr)
+  expect(re.test(expr)).toBe(true)
+  expect(re.test('.env')).toBe(false)
+  expect(globToRegExp('.env*').test('.env.local')).toBe(true)
+  expect(globToRegExp('conf/[a-c]?.pem').test('conf/b1.pem')).toBe(true)
 })

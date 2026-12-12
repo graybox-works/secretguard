@@ -142,6 +142,11 @@ export function envWorthGuarding(name: string, value: string, ruleSaysSecret: bo
   return value.length >= 20 && /^[A-Za-z0-9_+=.-]+$/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value) && !UUID_LIST.test(value)
 }
 
+// What an earlier version stored by mistake: a path or a list of ids that came from the process environment (the working directory, session ids) and was then met in a message.
+// Such an entry in the store file is not a secret, and registering it masks every path and id it appears in.
+export const ambientLeftover = (name: string, value: string): boolean =>
+  (/^(?:OLD)?PWD$/i.test(name) || !STRONG_KEY.test(name)) && (PATH_VALUE.test(value) || UUID_LIST.test(value))
+
 export type Known = { start: number; end: number; label: string; value: string }
 
 const toBase64 = (s: string): string => {

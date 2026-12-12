@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Engine } from './detect'
 import { baseOf, dirOf, pathKey, relTo, resolvePath, showPath, slash, tailOf } from './paths'
 import {
-  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, envWorthGuarding, worthGuarding,
+  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, ambientLeftover, envWorthGuarding, worthGuarding,
 } from './registry'
 import type { EnvEntry } from './registry'
 import { loadRules, scanRules } from './rules'
@@ -301,7 +301,7 @@ async function refresh($: E$, st: State, cfg: Config): Promise<boolean> {
   }
   // Values stored from placeholders count as secrets whatever their names look like
   const store = next.find(f => f.abs === st.storeAbs)
-  for (const e of store?.entries ?? []) registry.add(e.value, e.key)
+  for (const e of store?.entries ?? []) if (!ambientLeftover(e.key, e.value)) registry.add(e.value, e.key)
   for (const v of envValues ?? []) registry.add(v.value, v.label)
   st.engine.registry = registry
   st.engine.names = st.entries

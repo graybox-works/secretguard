@@ -391,7 +391,12 @@ export function globToRegExp(glob: string): RegExp {
       }
     } else re += c.replace(/[.+^${}()|\\]/g, '\\$&')
   }
-  return new RegExp(`^${re}$`, 'i')
+  try {
+    return new RegExp(`^${re}$`, 'i')
+  } catch {
+    // Not a glob after all (a sed expression, a piece of code with brackets): compare it as written
+    return new RegExp(`^${glob.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+  }
 }
 
 export const hasGlob = (s: string): boolean => /[*?[{]/.test(s)
