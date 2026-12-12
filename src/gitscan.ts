@@ -1,5 +1,5 @@
 // Scan git patch text (as printed by git diff / git log -p): look only at added lines, and report file:line:type. The report does not carry the value.
-import { findAll } from './detect'
+import { findAll, unwide } from './detect'
 import type { Engine } from './detect'
 import { pathSkipped } from './rules'
 
@@ -50,6 +50,22 @@ export function addedLines(patch: string): Chunk[] {
   return chunks
 }
 
+// Files a patch only mentions as binary ("Binary files a/x and b/x differ"), with their commit when the patch came from git show. UTF-16 text files land here.
+export function binaryFiles(patch: string): { commit?: string; file: string }[] {
+  if (!patch.includes('Binary files ')) return []
+  const out: { commit?: string; file: string }[] = []
+  let commit: string | undefined
+  for (const raw of patch.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+    if (line.startsWith('commit:')) commit = line.slice(7, 19)
+    else if (line.startsWith('Binary files ')) {
+      const m = /^Binary files .* and [a-z]\/(.+) differ$/.exec(line)
+      if (m) out.push(commit === undefined ? { file: m[1]! } : { commit, file: m[1]! })
+    }
+  }
+  return out
+}
+
 // allow: the project's own allowlist (test data directories, .example files); the whole file is not scanned
 export function scanPatch(engine: Engine, patch: string, allow: (path: string) => boolean): Leak[] {
   const leaks: Leak[] = []
@@ -77,9 +93,10 @@ export function scanPatch(engine: Engine, patch: string, allow: (path: string) =
 // Scan the whole file content as if every line were added (a new file not yet tracked by git)
 export function scanWholeFile(engine: Engine, file: string, content: string, allow: (path: string) => boolean): Leak[] {
   if (allow(file) || pathSkipped(engine.rules, file)) return []
-  return findAll(engine, content, { path: file }).map(f => ({
+  const plain = unwide(content) ?? content
+  return findAll(engine, plain, { path: file }).map(f => ({
     file,
-    line: content.slice(0, f.start).split('\n').length,
+    line: plain.slice(0, f.start).split('\n').length,
     type: f.type,
   }))
 }

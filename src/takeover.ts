@@ -222,11 +222,47 @@ scan() {
   return 0
 }
 
+# UTF-16 编码的文本文件（Windows 命令行里用 > 写出来的常是这种）git 当二进制，上面那次扫不到里面的字：转成 UTF-8 单独扫。
+# 用法：wide <对象：":路径" 或 "提交:路径"> <路径> <位置前缀>。返回 9：有密钥（位置已打出）。转不了、没跑成：不放行。
+wide() {
+  bom=$(git cat-file blob "$1" 2>/dev/null | head -c 2 | od -An -tx1 | tr -d ' \\n')
+  case "$bom" in fffe | feff) ;; *) return 0 ;; esac
+  tmp="$(dirname "$CFG")/wide.$$"
+  rm -rf "$tmp"
+  mkdir -p "$tmp/$(dirname "$2")"
+  if ! git cat-file blob "$1" | iconv -f UTF-16 -t UTF-8 > "$tmp/$2" 2>/dev/null; then
+    rm -rf "$tmp"
+    say "$2 是 UTF-16 编码的文本，转不成 UTF-8（这台机器没有 iconv，或文件坏了），没法扫，这次没放行。"
+    exit 1
+  fi
+  out=$(cd "$tmp" && "$GL" dir . --config "$CFG" --redact --no-banner --no-color --verbose --log-level error --exit-code 9 2>&1 </dev/null)
+  code=$?
+  rm -rf "$tmp"
+  if [ "$code" -eq 9 ]; then
+    printf '%s\\n' "$out" | awk -v f="$2" -v c="$3" '/^RuleID:/ { r = $2 } /^Line:/ { l = $2 } /^Fingerprint:/ { printf "  %s%s:%s:%s\\n", c, f, l, r }' >&2
+    return 9
+  fi
+  if [ "$code" -ne 0 ]; then
+    say "gitleaks 没跑成（退出码 $code），这次没放行。在 Claude Code 里跑 /secretguard doctor 看原因。"
+    exit 1
+  fi
+  return 0
+}
+
 input=''
 case "$name" in
 pre-commit)
+  found=0
   scan --pre-commit --staged
-  if [ $? -eq 9 ]; then
+  [ $? -eq 9 ] && found=9
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    wide ":$p" "$p" ""
+    [ $? -eq 9 ] && found=9
+  done <<SECRETGUARD_WIDE
+$(git -c core.quotePath=false diff --cached --no-renames --numstat --diff-filter=AM | awk -F'\\t' '$1 == "-" && $2 == "-" { print $3 }')
+SECRETGUARD_WIDE
+  if [ "$found" -eq 9 ]; then
     say "暂存的改动里有密钥，这次没提交。上面是位置（文件:行号:类型）。把值从文件里拿掉（改成读环境变量或密钥文件），重新 git add 后再提交。确实不是密钥的（测试数据、示例），把路径加进项目根 .secretguard.json 的 allowPaths。"
     exit 1
   fi
@@ -243,6 +279,13 @@ pre-push)
     case "$rsha" in *[!0]*) git cat-file -e "$rsha^{commit}" 2>/dev/null && range="$rsha..$lsha" ;; esac
     scan --log-opts="$range"
     [ $? -eq 9 ] && bad=1
+    while read -r c p; do
+      [ -n "$p" ] || continue
+      wide "$c:$p" "$p" "$(printf '%.12s' "$c") "
+      [ $? -eq 9 ] && bad=1
+    done <<SECRETGUARD_WIDE
+$(git -c core.quotePath=false log --format='%H' --no-renames --numstat --diff-filter=AM $range | awk -F'\\t' 'NF == 1 && length($1) >= 40 { c = $1 } NF == 3 && $1 == "-" && $2 == "-" { print c " " $3 }')
+SECRETGUARD_WIDE
   done <<SECRETGUARD_EOF
 $input
 SECRETGUARD_EOF

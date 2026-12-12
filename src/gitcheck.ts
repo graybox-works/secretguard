@@ -1,6 +1,7 @@
 // Checks before a command runs: whether it prints a secret file, whether it commits / pushes with a way of skipping hooks, and whether what is to be committed / pushed contains a secret.
 // Returns the reason for refusing (shown to the model, telling it what to do next); returns undefined if there is no problem. The reason contains only file, line number and type, never the value.
-import { formatLeaks, scanPatch, scanWholeFile } from './gitscan'
+import { unwide } from './detect'
+import { binaryFiles, formatLeaks, scanPatch, scanWholeFile } from './gitscan'
 import type { Leak } from './gitscan'
 import { pathKey, resolvePath, showPath, slash, tailOf } from './paths'
 import { baseName, commitShape, expandVars, gitCall, globToRegExp, hasGlob, looksLikeGit, pushShape, readCandidates, simples } from './shell'
@@ -58,6 +59,21 @@ const leakSaid = (what: string, leaks: Leak[]): string =>
   `secretguard：${what}里有密钥，这条命令没执行。位置（文件:行号:类型）：\n${formatLeaks(leaks)}\n` +
   '把值从文件里拿掉（改成读环境变量或密钥文件），重新 git add 后再来。确实不是密钥的（测试数据、示例），把路径加进项目根 .secretguard.json 的 allowPaths。'
 
+const showArgs = (commit?: string): string[] => ['show', '--format=commit:%H', '-m', '--first-parent', ...DIFF, commit ?? 'HEAD']
+
+// A UTF-16 text file is binary to git, so the patch says nothing about its content. Ask for each binary file again as text;
+// what turns out to be UTF-16 is scanned with the NULs dropped, real binaries are left alone.
+async function wideLeaks($: E$, st: State, cwd: string, patch: string, base: (commit?: string) => string[]): Promise<Leak[]> {
+  const leaks: Leak[] = []
+  for (const b of binaryFiles(patch)) {
+    if (st.allow(b.file)) continue
+    const r = await git($, cwd, [...base(b.commit), '--text', '--', b.file])
+    const text = r.ok ? unwide(r.out) : undefined
+    if (text !== undefined) leaks.push(...scanPatch(st.engine, text, st.allow))
+  }
+  return leaks
+}
+
 async function untracked($: E$, st: State, cwd: string): Promise<Leak[] | string> {
   const top = await git($, cwd, ['rev-parse', '--show-toplevel'])
   const list = await git($, cwd, ['ls-files', '--others', '--exclude-standard', '--full-name', ':/'])
@@ -87,11 +103,11 @@ async function checkCommit($: E$, st: State, cwd: string, call: GitCall, addedBe
     if (notARepo(staged.err)) return undefined
     return `secretguard：读不出暂存区（${staged.err.trim().slice(0, 200)}），没法扫，这条提交没执行。`
   }
-  leaks.push(...scanPatch(st.engine, staged.out, st.allow))
+  leaks.push(...scanPatch(st.engine, staged.out, st.allow), ...await wideLeaks($, st, cwd, staged.out, () => ['diff', '--cached', ...DIFF]))
   // -a, a path given, or a git add earlier in the same command: what goes into this commit is more than what is in the staged changes now, so scan the working tree changes too
   if (shape.all || shape.hasPaths || addedBefore) {
     const work = await git($, cwd, ['diff', ...DIFF])
-    if (work.ok) leaks.push(...scanPatch(st.engine, work.out, st.allow))
+    if (work.ok) leaks.push(...scanPatch(st.engine, work.out, st.allow), ...await wideLeaks($, st, cwd, work.out, () => ['diff', ...DIFF]))
     else return `secretguard：读不出工作区的改动（${work.err.trim().slice(0, 200)}），没法扫，这条提交没执行。`
     if (addedBefore) {
       const fresh = await untracked($, st, cwd)
@@ -133,14 +149,14 @@ async function checkPush($: E$, st: State, cwd: string, call: GitCall | undefine
     const batch = commits.slice(i, i + 20)
     const all = await show(batch)
     if (all.ok && !all.cut) {
-      leaks.push(...scanPatch(st.engine, all.out, st.allow))
+      leaks.push(...scanPatch(st.engine, all.out, st.allow), ...await wideLeaks($, st, cwd, all.out, showArgs))
       continue
     }
     // if a batch is too large (over 4 MiB), go commit by commit; if still too large, go file by file
     for (const hash of batch) {
       const one = await show([hash])
       if (one.ok && !one.cut) {
-        leaks.push(...scanPatch(st.engine, one.out, st.allow))
+        leaks.push(...scanPatch(st.engine, one.out, st.allow), ...await wideLeaks($, st, cwd, one.out, showArgs))
         continue
       }
       const names = await git($, cwd, ['show', '--format=', '--name-only', '-m', '--first-parent', hash])
@@ -148,7 +164,7 @@ async function checkPush($: E$, st: State, cwd: string, call: GitCall | undefine
       for (const file of [...new Set(names.out.split('\n').filter(Boolean))]) {
         if (st.allow(file)) continue
         const part = await show([hash], [file])
-        if (part.ok) leaks.push(...scanPatch(st.engine, part.out, st.allow))
+        if (part.ok) leaks.push(...scanPatch(st.engine, part.out, st.allow), ...await wideLeaks($, st, cwd, part.out, showArgs))
         if (!part.ok || part.cut) unscanned += 1
       }
     }

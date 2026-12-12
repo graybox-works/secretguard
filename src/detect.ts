@@ -110,9 +110,16 @@ export function replaceAll(text: string, findings: Finding[], withText: (f: Find
   return out + text.slice(at)
 }
 
+// UTF-16 text read as bytes (what the Windows shell's > redirect writes; git and cat hand it over raw) carries a NUL next to every character, so no rule and no registered value matches it.
+// Four character-plus-NUL pairs in a row: treat the text as UTF-16 and drop the NULs. Returns undefined when the text is not like that.
+const WIDE_RE = /(?:[\x20-\x7e]\u0000){4}/
+export const unwide = (text: string): string | undefined =>
+  text.includes('\u0000') && WIDE_RE.test(text) ? text.replace(/\u0000/g, '') : undefined
+
 export function maskText(engine: Engine, text: string, opts: ScanOpts = {}): { text: string; findings: Finding[] } {
-  const findings = findAll(engine, text, opts)
-  return { text: replaceAll(text, findings, f => maskOf(engine, f)), findings }
+  const plain = unwide(text) ?? text
+  const findings = findAll(engine, plain, opts)
+  return { text: replaceAll(plain, findings, f => maskOf(engine, f)), findings }
 }
 
 // Deep mask: every string leaf in objects and arrays is processed; base64 fields such as images and PDFs are left alone. If nothing changed, return the same object as is.

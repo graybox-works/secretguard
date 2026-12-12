@@ -320,7 +320,8 @@ export function expandVars(command: string): string {
 
 // Whether this command looks like it carries a git commit / push that was not split out above (hidden in an alias, script or variable): scan again literally
 export const looksLikeGit = (command: string, sub: 'commit' | 'push'): boolean =>
-  new RegExp(`\\bgit(?:\\.exe)?\\b[^\\n;|&]*\\b${sub}\\b`).test(command)
+  // the program name must be followed by a blank, and the subcommand must be a word of its own (a hooks file path is neither)
+  new RegExp(`\\bgit(?:\\.exe)?["']?\\s[^\\n;|&]*(?<![\\w-])${sub}(?![\\w-])`).test(command)
 
 // ---- printing files ----
 

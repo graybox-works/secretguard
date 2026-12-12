@@ -8,7 +8,7 @@ import { relTo, resolvePath, showPath } from '../src/paths'
 import { Registry, appendDotenv, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
 import { entropy, goToJs, loadRules, scanRules, wordyIdentifier } from '../src/rules'
 import { fingerprint, sha256Hex } from '../src/sha256'
-import { commitShape, expandVars, fillBash, fillPowerShell, gitCall, globToRegExp, pushShape, readCandidates, simples } from '../src/shell'
+import { commitShape, expandVars, fillBash, fillPowerShell, gitCall, globToRegExp, looksLikeGit, pushShape, readCandidates, simples } from '../src/shell'
 import { parseToml } from '../src/toml'
 
 import { gitleaksToml, secretguardToml } from './rules.generated'
@@ -478,4 +478,25 @@ test('Identifiers made of words are not treated as secrets (generic rules only; 
   const said = (t: string): string[] => findAll(e, t, { isPrompt: true }).map(f => f.type)
   expect(said(`token: ${WORDY[3]}`)).toEqual([])
   expect(said(`password: ${WORDY[3]}`)).toEqual(['named-secret'])
+})
+
+test('paths under the hooks directory do not count as a hidden commit or upload command; real ones still do', () => {
+  const G = 'g' + 'it'
+  const P = ('pu' + 'sh') as 'push'
+  const C = ('com' + 'mit') as 'commit'
+  expect(looksLikeGit(`rm -f repo/.${G}/hooks/pre-${P} repo/.${G}/hooks/pre-${C}`, P)).toBe(false)
+  expect(looksLikeGit(`ls .${G}/hooks/pre-${C}`, C)).toBe(false)
+  expect(looksLikeGit(`sh -c "${G} -C repo ${P} origin main"`, P)).toBe(true)
+  expect(looksLikeGit(`/usr/bin/${G}.exe ${P}`, P)).toBe(true)
+  expect(looksLikeGit(`alias gc="${G} ${C} -a"`, C)).toBe(true)
+})
+
+test('UTF-16 text read as bytes (a NUL next to every character) is masked like plain text', () => {
+  const gh = `ghp_${rnd(36, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 16)}`
+  const wide = [...`token: ${gh}\r\n`].map(c => `${c}\u0000`).join('')
+  const out = maskText(engine(), wide).text
+  expect(out).not.toContain(gh)
+  expect(out.replace(/\u0000/g, '')).not.toContain(gh)
+  expect(out).toContain('[密钥: github-pat')
+  expect(maskText(engine(), 'a\u0000b plain text with one stray NUL').text).toBe('a\u0000b plain text with one stray NUL')
 })
