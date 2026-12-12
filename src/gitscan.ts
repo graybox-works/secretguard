@@ -106,3 +106,19 @@ export const formatLeaks = (leaks: Leak[], max = 20): string => {
   if (leaks.length > max) rows.push(`…还有 ${leaks.length - max} 处`)
   return rows.join('\n')
 }
+
+// Places a person has checked, listed in .gitleaksignore at the top of the repository in gitleaks' own format, one per line:
+// <full commit id>:<file>:<rule>:<line>. Only lines that name a commit count, so nothing that is not committed yet can be let through.
+export type Checked = { commit: string; file: string; line: number }
+export function parseIgnore(text: string): Checked[] {
+  const out: Checked[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const m = /^([0-9a-f]{40}):(.+):[^:]+:(\d+)$/i.exec(raw.trim())
+    if (m) out.push({ commit: m[1]!.toLowerCase(), file: m[2]!, line: Number(m[3]) })
+  }
+  return out
+}
+
+// Commit, file and line must all agree; the rule is not compared (a value registered from a secrets file has no rule name gitleaks knows)
+export const isChecked = (list: Checked[], l: Leak): boolean =>
+  l.commit !== undefined && list.some(c => c.commit.startsWith(l.commit!.toLowerCase()) && c.file === l.file && c.line === l.line)

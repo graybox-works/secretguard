@@ -290,7 +290,7 @@ SECRETGUARD_WIDE
 $input
 SECRETGUARD_EOF
   if [ "$bad" -eq 1 ]; then
-    say "要推的提交里有密钥，这次没推。上面是位置（提交号 文件:行号:类型）。这些值已经在本地提交历史里了：光删掉文件里的值不够，要把那个提交改掉（git commit --amend 或 git rebase -i）再推；值也该当作已经泄露、换掉。"
+    say "要推的提交里有密钥，这次没推。上面是位置（提交号 文件:行号:类型）。这些值已经在本地提交历史里了：光删掉文件里的值不够，要把那个提交改掉（git commit --amend 或 git rebase -i）再推；值也该当作已经泄露、换掉。核过确实不是密钥的：在项目根的 .gitleaksignore 里一处写一行「完整提交号:文件:类型:行号」。"
     exit 1
   fi
   ;;

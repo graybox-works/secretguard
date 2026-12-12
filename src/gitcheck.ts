@@ -55,6 +55,8 @@ async function printsSecretFile($: E$, st: State, cwd: string, s: Simple, comman
 
 // ---- commit ----
 
+import { isChecked, parseIgnore } from './gitscan'
+
 const leakSaid = (what: string, leaks: Leak[]): string =>
   `secretguard：${what}里有密钥，这条命令没执行。位置（文件:行号:类型）：\n${formatLeaks(leaks)}\n` +
   '把值从文件里拿掉（改成读环境变量或密钥文件），重新 git add 后再来。确实不是密钥的（测试数据、示例），把路径加进项目根 .secretguard.json 的 allowPaths。'
@@ -125,6 +127,22 @@ async function checkCommit($: E$, st: State, cwd: string, call: GitCall, addedBe
   return uniq.length > 0 ? leakSaid('要提交的内容', uniq) : undefined
 }
 
+// Places in existing commits that a person has checked and listed in .gitleaksignore are let through, and the user is told how many
+async function withoutChecked($: E$, cwd: string, leaks: Leak[]): Promise<Leak[]> {
+  const top = await git($, cwd, ['rev-parse', '--show-toplevel'])
+  if (!top.ok || top.out.trim() === '') return leaks
+  let text = ''
+  try {
+    text = await $.fs.read(`${top.out.trim().replace(/\\/g, '/')}/.gitleaksignore`)
+  } catch {
+    return leaks
+  }
+  const list = parseIgnore(text)
+  const kept = leaks.filter(l => !isChecked(list, l))
+  if (kept.length < leaks.length) $.ui.log(`secretguard：要推的提交里有 ${leaks.length - kept.length} 处是 .gitleaksignore 里登记过的（提交号、文件、行都对得上），按登记放行。`)
+  return kept
+}
+
 // ---- push ----
 
 async function checkPush($: E$, st: State, cwd: string, call: GitCall | undefined): Promise<string | undefined> {
@@ -169,8 +187,9 @@ async function checkPush($: E$, st: State, cwd: string, call: GitCall | undefine
       }
     }
   }
-  if (leaks.length > 0) {
-    return `${leakSaid('要推的提交', leaks)}\n这些值已经在本地提交历史里了：光删掉文件里的值不够，要改写那几个提交（没推过的可以 git commit --amend 或 git rebase），而且这个密钥应当作废重发。`
+  const left = leaks.length > 0 ? await withoutChecked($, cwd, leaks) : leaks
+  if (left.length > 0) {
+    return `${leakSaid('要推的提交', left)}\n这些值已经在本地提交历史里了：光删掉文件里的值不够，要改写那几个提交（没推过的可以 git commit --amend 或 git rebase），而且这个密钥应当作废重发。\n核过确实不是密钥、不值得改写历史的（测试假值、文档示例）：在项目根的 .gitleaksignore 里一处写一行「完整提交号:文件:类型:行号」，这里和人手推送都按它放行。`
   }
   if (unscanned > 0) {
     return `secretguard：要推的提交里有 ${unscanned} 个文件的改动超过 4 MiB、扫不完，这条推送没执行。确认它们不含密钥后，把路径加进 .secretguard.json 的 allowPaths 再推。`

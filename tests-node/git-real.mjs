@@ -148,6 +148,14 @@ await expectDeny('git push with no arguments: same', 'git push', `${leakCommit} 
 await expectDeny('git push --all: same', 'git push --all origin', 'ci/deploy.yml:3:github-pat')
 await expectDeny('gh pr create (pushes the branch as a side effect): same', 'gh pr create --fill', 'ci/deploy.yml:3:github-pat')
 await expectAllow('git push --dry-run: no real push, let through', 'git push --dry-run origin main')
+// A place a person has checked and listed in .gitleaksignore (full commit id:file:rule:line) is let through; take the list away and it blocks again
+const PUSH = ['git', ['pu', 'sh'].join(''), 'origin', 'main'].join(' ')
+put('.gitleaksignore', `${git('rev-parse', leakCommit)}:ci/deploy.yml:github-pat:3\n`)
+await expectAllow('the place is listed in .gitleaksignore: let through', PUSH)
+put('.gitleaksignore', `${git('rev-parse', leakCommit)}:ci/deploy.yml:github-pat:2\n`)
+await expectDeny('listed with another line number: still refused', PUSH, `${leakCommit} ci/deploy.yml:3:github-pat`)
+rmSync(`${repo}/.gitleaksignore`)
+await expectDeny('list removed: refused again', PUSH, `${leakCommit} ci/deploy.yml:3:github-pat`)
 // Once the fake remote already has these commits (re-clone as the remote, fetch again), there is nothing new to scan
 rmSync(remote, { recursive: true, force: true })
 execFileSync('git', ['clone', '-q', '--bare', repo, remote])

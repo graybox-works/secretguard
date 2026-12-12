@@ -179,6 +179,14 @@ check('pre-push: remote already has the commit with the secret, scan only new on
 p = run(SH, ['.git/hooks/pre-push', 'origin', 'file:///nowhere'], `(delete) ${ZERO} refs/heads/old ${head}\n`)
 check('pre-push: deleting a remote branch, let through', p.status === 0, `${p.stdout}${p.stderr}`)
 
+// A place a person has checked and listed in .gitleaksignore (gitleaks' own format) is no longer reported; what is not listed still blocks
+const PRE = ['.git', 'hooks', ['pre', ['pu', 'sh'].join('')].join('-')].join('/')
+writeFileSync(`${repo}/.gitleaksignore`, `${git('rev-parse', `${head}~1`)}:ci.yml:github-pat:1\n`)
+p = run(SH, [PRE, 'origin', 'file:///nowhere'], `refs/heads/main ${head} refs/heads/main ${ZERO}\n`)
+check('a place listed in .gitleaksignore is no longer reported', !/[0-9a-f]{12} ci\.yml:1:github-pat/.test(p.stderr), p.stderr)
+check('what is not listed still blocks', p.status === 1 && /[0-9a-f]{12} wide-ci\.txt:1:github-pat/.test(p.stderr), p.stderr)
+rmSync(`${repo}/.gitleaksignore`)
+
 // Allowed paths
 await take('{ "allowPaths": ["legacy/"] }')
 c = commitSecret('legacy/old.yml')

@@ -129,9 +129,25 @@ export const isSecretName = (key: string): boolean => SECRET_KEY.test(key)
 
 // Whether a line value in a secret file is worth recognizing: recognize it if the name looks like a secret (from 6 characters); for names clearly not secrets (HOST, PORT, USER…), recognize only when a rule can recognize it;
 // otherwise recognize it from 8 characters up if it is not a plain word. Too short ones are not recognized: masking "dev" or "5432" everywhere is worse than missing them.
+// A connection string that carries no password is an address, not a secret: scheme://user@host/db, host=... user=... dbname=...
+// Still a secret: a password or token after the user, a long random run anywhere (a token in the user slot or the path), a parameter named like a secret.
+export function connWithoutPassword(value: string): boolean {
+  const secretParam = /(?:^|[?&;\s])[\w. -]*(?:password|passwd|pwd|secret|token|key|sig|signature|credential|auth)[\w.-]*\s*=\s*[^&;\s]/i
+  const url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/(?:[^\s:/@?#]*(:[^\s@/]*)?@)?(\S*)$/.exec(value)
+  if (url) {
+    if ((url[1] ?? '').length > 1) return false
+    const rest = value.slice(value.indexOf('://') + 3)
+    if ((rest.match(/[A-Za-z0-9_-]{20,}/g) ?? []).some(run => /[A-Za-z]/.test(run) && /\d/.test(run))) return false
+    return !secretParam.test(rest)
+  }
+  if (/(?:^|[\s;])(?:host|server|data source|dbname|database|user(?: id)?|uid)\s*=/i.test(value) && /=[^=]*[\s;][^=]*=/.test(value)) return !secretParam.test(value)
+  return false
+}
+
 export function worthGuarding(key: string, value: string, ruleSaysSecret: boolean): boolean {
   if (value.length < 6 || BENIGN.test(value)) return false
   if (ruleSaysSecret) return true
+  if (connWithoutPassword(value)) return false
   if (/^\$\{?[A-Za-z_]\w*\}?$/.test(value)) return false
   const plainKey = PLAIN_KEY.test(key) && !/(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD)$/i.test(key.replace(/_?IDS?$/i, ''))
   if (SECRET_KEY.test(key) && !plainKey) return true

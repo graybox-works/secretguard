@@ -5,6 +5,8 @@ import { brand, luhn, scanCards } from '../src/card'
 import { findAll, maskText, nameFor, randomLooking } from '../src/detect'
 import { addedLines, scanPatch } from '../src/gitscan'
 import { relTo, resolvePath, showPath } from '../src/paths'
+import { isChecked, parseIgnore } from '../src/gitscan'
+import { connWithoutPassword } from '../src/registry'
 import { Registry, ambientLeftover, appendDotenv, envWorthGuarding, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
 import { entropy, goToJs, loadRules, scanRules, wordyIdentifier } from '../src/rules'
 import { fingerprint, sha256Hex } from '../src/sha256'
@@ -584,4 +586,44 @@ test('an argument with brackets that is not a glob (a sed expression) does not b
   expect(re.test('.env')).toBe(false)
   expect(globToRegExp('.env*').test('.env.local')).toBe(true)
   expect(globToRegExp('conf/[a-c]?.pem').test('conf/b1.pem')).toBe(true)
+})
+
+test('a connection string without a password is not a secret; with a password, a token or a secret parameter it still is', () => {
+  const AL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  const pw = `${rnd(9, AL, 60)}7x`
+  const at = (userinfo: string, rest: string): string => ['postgres://', userinfo, '@', rest].join('')
+  for (const plain of [
+    at('app', 'localhost:5433/app_test?sslmode=disable'),
+    'postgres://localhost/app_test',
+    'redis://cache.internal:6379/0',
+    'host=localhost port=5433 user=app dbname=app_test sslmode=disable',
+    'Server=db.internal;Database=app;User Id=app;',
+  ]) {
+    expect([plain.slice(0, 24), connWithoutPassword(plain)]).toEqual([plain.slice(0, 24), true])
+    expect(worthGuarding('APP_TEST_DSN', plain, false)).toBe(false)
+  }
+  for (const secret of [
+    at(['app', pw].join(':'), 'localhost:5433/app_test'),
+    ['redis://', ':', pw, '@cache.internal:6379/0'].join(''),
+    ['https://', rnd(32, AL, 61), '@o1.ingest.example.io/5'].join(''),
+    ['https://hooks.example.io/services/', rnd(28, AL, 62)].join(''),
+    ['postgres://app@localhost/app_test?', 'pass', 'word=', pw].join(''),
+    ['host=localhost user=app dbname=app_test ', 'pass', 'word=', pw].join(''),
+  ]) {
+    expect(connWithoutPassword(secret)).toBe(false)
+    expect(worthGuarding('APP_TEST_DSN', secret, false)).toBe(true)
+  }
+})
+
+test('the list of checked places: only lines that name a full commit id count; commit, file and line must all agree', () => {
+  const c1 = rnd(40, '0123456789abcdef', 70)
+  const c2 = rnd(40, '0123456789abcdef', 71)
+  const list = parseIgnore(`# checked by a person\n${c1}:server/a_test.go:generic-api-key:91\r\n\nserver/b_test.go:generic-api-key:7\n${c1.slice(0, 12)}:server/c_test.go:generic-api-key:3\n${c2}:docs/x:y.md:jwt:12\n`)
+  expect(list).toEqual([{ commit: c1, file: 'server/a_test.go', line: 91 }, { commit: c2, file: 'docs/x:y.md', line: 12 }])
+  const leak = (commit: string | undefined, file: string, line: number) => ({ ...(commit === undefined ? {} : { commit }), file, line, type: 'generic-api-key' })
+  expect(isChecked(list, leak(c1.slice(0, 12), 'server/a_test.go', 91))).toBe(true)
+  expect(isChecked(list, leak(c1.slice(0, 12), 'server/a_test.go', 92))).toBe(false)
+  expect(isChecked(list, leak(c2.slice(0, 12), 'server/a_test.go', 91))).toBe(false)
+  // Not committed yet: never let through
+  expect(isChecked(list, leak(undefined, 'server/a_test.go', 91))).toBe(false)
 })

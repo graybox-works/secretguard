@@ -254,3 +254,33 @@ test('Project config: custom secret files, allowed directories, where to store; 
   const blocked = await $.tool.run({ tool: 'Bash', command: 'ls', tool_use_id: 't3' })
   expect(blocked.deny).toContain('.secretguard.json 不是合法的 JSON')
 })
+
+test('Pushing: a place a person has checked and listed in .gitleaksignore is let through and the user is told; what is not listed still blocks', async ($, on) => {
+  const IGNORE = `${ROOT}/.gitleaksignore`
+  const w = world(on, {
+    files: { [IGNORE]: `# checked\n${HASH2}:ci/deploy.yml:github-pat:7\n` },
+    git: (args): GitAnswer | undefined => {
+      if (args[0] === 'rev-list') return { out: `${HASH1}\n${HASH2}\n` }
+      if (args[0] === 'rev-parse') return { out: `${ROOT}\n` }
+      if (args[0] === 'show') return { out: `commit:${HASH1}\n\n${patch('src/a.ts', 3, [`const t = "${GH}"`])}commit:${HASH2}\n\n${patch('ci/deploy.yml', 7, [`  token: ${GH}`])}` }
+      return undefined
+    },
+  })
+  let ran = 0
+  on('tool.run', () => {
+    ran += 1
+    return bashOk()
+  })
+  const command = ['git', ['pu', 'sh'].join(''), 'origin', 'main'].join(' ')
+  const a = await $.tool.run({ tool: 'Bash', command, tool_use_id: 't1' })
+  expect(a.deny).toContain(`${HASH1.slice(0, 12)} src/a.ts:3:github-pat`)
+  expect(a.deny).not.toContain('ci/deploy.yml')
+  expect(a.deny).toContain('.gitleaksignore')
+  expect(ran).toBe(0)
+  w.put(IGNORE, `${HASH2}:ci/deploy.yml:github-pat:7\n${HASH1}:src/a.ts:github-pat:3\n`)
+  const b = await $.tool.run({ tool: 'Bash', command, tool_use_id: 't2' })
+  expect(b.deny).toBeUndefined()
+  expect(ran).toBe(1)
+  expect(w.said.join('\n')).toContain('2 处是 .gitleaksignore 里登记过的')
+  expect(w.said.join('\n') + String(a.deny)).not.toContain(GH)
+})
