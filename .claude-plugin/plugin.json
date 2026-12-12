@@ -1,0 +1,18 @@
+{
+  "name": "secretguard",
+  "version": "0.1.0",
+  "description": "Keeps secret values from reaching the model: pasted secrets are stored and replaced with a name before sending, secrets in tool results are masked, and commits and pushes are scanned first",
+  "author": {
+    "name": "graybox-works"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/graybox-works/secretguard",
+  "userConfig": {
+    "mcpTools": {
+      "type": "string",
+      "title": "要看住的 MCP 工具",
+      "description": "名字里带这些词的 MCP 工具（浏览器、数据库这类会带出密钥的）也看住：执行前换占位符、执行后遮结果。写成用 | 隔开的词，留空用默认的一组",
+      "default": ""
+    }
+  }
+}

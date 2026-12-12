@@ -1,0 +1,54 @@
+# Rules used only on text the user typed (conversation, slash command arguments). Spoken-style phrases like "the password is xxx" have short values and no fixed format,
+# and would mask wrongly on code and command output, so they are kept out of the rules used everywhere. gitleaks format.
+
+title = "secretguard conversation rules"
+
+[[rules]]
+id = "named-secret"
+description = "English-style password: xxx / token = xxx / password is xxx (6+ characters, must contain a digit or symbol)"
+regex = '''(?i)\b(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|client[_-]?secret|auth[_-]?token|credentials?)\b["'\x60]?[ \t]*(?:=|:|：|[ \t]is[ \t]|是)[ \t]*["'\x60]?([!#-&(-+\--:<-_a-~]{6,200})'''
+keywords = ["password", "passwd", "pwd", "passphrase", "secret", "token", "key", "credential"]
+[[rules.allowlists]]
+description = "Letters only (mostly type names and ordinary words), short numbers, variable and placeholder forms, value lookups and calls in code"
+regexes = [
+    '''^[a-zA-Z_.-]+$''',
+    '''^\d{1,7}$''',
+    '''^\$''',
+    '''^\{\{''',
+    '''^<''',
+    '''^\[''',
+    '''^%''',
+    '''^[*xX.]+$''',
+    '''^[A-Za-z_$][\w$]*(?:(?:\.|->|::)[A-Za-z_$][\w$]*|\(.*|\[.*)+$''',
+    '''^(?i:null|none|nil|undefined|true|false)\b''',
+]
+
+[[rules]]
+id = "cn-named-secret-short"
+description = "Password written in Chinese, as in \"the password is xxx\" (6+ characters, whatever directly follows the Chinese phrase counts)"
+regex = '''(?:密码|口令|令牌|密钥|秘钥|私钥)[ \t]*(?:是|为|[:=：])[ \t]*["'“‘「]?([!#-&(-+\--:<-_a-~]{6,200})'''
+keywords = ["密码", "口令", "令牌", "密钥", "秘钥", "私钥"]
+[[rules.allowlists]]
+regexes = [
+    '''^\$''',
+    '''^\{\{''',
+    '''^<''',
+    '''^\[''',
+    '''^[*xX.]+$''',
+    '''^(?i:null|none|nil|undefined|true|false|string|number|password|secret|token)$''',
+    '''^\d{4}-\d{2}-\d{2}''',
+    '''(?::|://)$''',
+]
+
+[[rules]]
+id = "named-key"
+description = "Bare \"key is xxx\" (12+ characters and random enough, so that a field name like \"key is userId2\" is not taken for a secret)"
+regex = '''(?i)\bkey\b["'\x60]?[ \t]*(?:=|:|：|[ \t]is[ \t]|是)[ \t]*["'\x60]?([A-Za-z0-9_+/=.-]{12,200})'''
+entropy = 3.2
+keywords = ["key"]
+[[rules.allowlists]]
+regexes = [
+    '''^[a-zA-Z_.-]+$''',
+    '''^[A-Za-z_$][\w$]*(?:(?:\.|->|::)[A-Za-z_$][\w$]*)+$''',
+    '''^[a-z]+(?:[_-][a-z0-9]+)+$''',
+]

@@ -1,0 +1,3 @@
+.temp/
+node_modules/
+tests/rules.generated.ts

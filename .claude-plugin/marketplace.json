@@ -1,0 +1,14 @@
+{
+  "name": "secretguard",
+  "description": "secretguard: a Claude Code plugin that keeps secret values from reaching the model",
+  "owner": {
+    "name": "graybox-works"
+  },
+  "plugins": [
+    {
+      "name": "secretguard",
+      "source": "./",
+      "description": "Keeps secret values from reaching the model: pasted secrets are stored and replaced with a name before sending, secrets in tool results are masked, and commits and pushes are scanned first"
+    }
+  ]
+}
