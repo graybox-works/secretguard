@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Engine } from './detect'
 import { baseOf, dirOf, pathKey, relTo, resolvePath, showPath, slash, tailOf } from './paths'
 import {
-  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, ambientLeftover, envWorthGuarding, worthGuarding,
+  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, ambientLeftover, dropDotenv, envWorthGuarding, worthGuarding,
 } from './registry'
 import type { EnvEntry } from './registry'
 import { loadRules, scanRules } from './rules'
@@ -201,6 +201,20 @@ function parseSecretFile(file: SecretFile, text: string, rules: RuleSet, label: 
   for (const h of scanRules(rules, text, file.abs)) add(text.slice(h.secretStart, h.secretEnd), `${label} ${h.rule}`)
 }
 
+// Take out of the store file what an earlier version stored by mistake (paths, session ids). Whether or not the write goes through, what is returned no longer has them.
+async function pruneStore($: E$, storeAbs: string, text: string): Promise<string> {
+  const cut = dropDotenv(text, ambientLeftover)
+  if (cut.dropped.length === 0) return text
+  try {
+    const s = await $.fs.stat(storeAbs)
+    // Someone else changed the file in between: leave it, the next load tries again
+    if ((await $.fs.read(storeAbs)) === text) await $.fs.write(storeAbs, cut.text, { ifVersion: s.version ?? 0 })
+  } catch {
+    // Cannot write: the entries are still left out of this session
+  }
+  return cut.text
+}
+
 async function refresh($: E$, st: State, cfg: Config): Promise<boolean> {
   const { root, home, win } = st
   const want: { abs: string; kind: FileKind; deny: boolean; why: string }[] = []
@@ -280,7 +294,8 @@ async function refresh($: E$, st: State, cfg: Config): Promise<boolean> {
     }
     changed = true
     const file: SecretFile = { ...w, key, stamp, values: [], entries: [], short: 0 }
-    const text = await readText($, w.abs)
+    const raw = await readText($, w.abs)
+    const text = raw !== undefined && w.abs === st.storeAbs ? await pruneStore($, st.storeAbs, raw) : raw
     if (text === undefined) {
       st.problems.push(`${showPath(root, home, w.abs, win)} 读不了（太大或没权限），里面的值没登记上`)
     } else if (w.kind === 'pem' && !hasPrivateKey(text)) {

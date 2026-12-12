@@ -14,6 +14,7 @@ import { checkShellCommand } from '../src/gitcheck'
 import { relTo, showPath, slash } from '../src/paths'
 import { fillBash, fillPowerShell } from '../src/shell'
 import { takeover } from '../src/takeover'
+import { ambientLeftover } from '../src/registry'
 import { GuardError, namesIn, ready, saveSalt, secretFileAt, storeSecrets } from '../src/state'
 import type { E$, State } from '../src/state'
 
@@ -78,7 +79,10 @@ async function stash($: E$, st: State, text: string, findings: Finding[], store:
       if (!reused.includes(known) && !saved.includes(known)) reused.push(known)
       continue
     }
-    const name = freeName(nameFor(text, f), n => st.entries.has(n) || fresh.some(x => x.name === n))
+    const base = nameFor(text, f)
+    // A path or a list of ids under a name that does not say secret is never written to the store file (the next load would take it out again): it is only masked
+    if (ambientLeftover(base, f.value)) continue
+    const name = freeName(base, n => st.entries.has(n) || fresh.some(x => x.name === n))
     fresh.push({ name, value: f.value })
     nameOf.set(f.value, name)
     pick.set(f, name)

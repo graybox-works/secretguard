@@ -239,3 +239,30 @@ test('An unwatched MCP tool carrying a placeholder: blocked with a clear explana
   await $.tool.call({ tool: 'mcp__notes__save', text: '没有占位符', tool_use_id: 't3' } as never)
   expect(beneath).toBe(2)
 })
+
+test('Paths and session ids an earlier version stored by mistake: removed from the store file at load, the other lines untouched, and such ids pass through unchanged', async ($, on) => {
+  const OLD = `${'abcdef'}${'123456'}`
+  const SID = ['0b6f3c1e', '2a4d', '4f8b', '9c1d', '7e5a3b2c1d0f'].join('-')
+  const SID2 = ['1c7a4d2f', '3b5e', '4a9c', '8d2e', '6f4b2a1c0e9d'].join('-')
+  const NAME = 'CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS'
+  const w = world(on, { files: { [STORE]: `# 我的密钥\n${NAME}=${SID}\nOLD_TOKEN=${OLD}\n${NAME}_2=${SID2}\nPWD=C:/proj/demo-app\n` } })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const text = `看一下 C:/Temp/claude/${SID2}/tasks/abc123.output 这个文件，${SID}:${SID2}｜是事项`
+  const out = await $.prompt.submit({ ...PROMPT, text })
+  expect(out.text).toBe(text)
+  expect(w.read(STORE)).toBe(`# 我的密钥\nOLD_TOKEN=${OLD}\n`)
+  // The real one in the same file still counts
+  const again = await $.prompt.submit({ ...PROMPT, text: `用 ${OLD} 试一下` })
+  expect(again.text).toBe(`用 ${['{{secret', 'OLD_TOKEN}}'].join(':')} 试一下`)
+})
+
+test('A path or an id under a name that does not say secret is never written to the store file: it is masked instead', async ($, on) => {
+  const SID = ['2d8e5f3a', '4c6f', '4b1d', '9e3f', '8a5c3b2d1f0e'].join('-')
+  const w = world(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  const out = await $.prompt.submit({ ...PROMPT, text: `登录用 session_auth="${SID}"` })
+  expect(out.text).not.toContain(SID)
+  expect(out.text).toContain('[密钥:')
+  expect(out.text).not.toContain(['{{secret', ''].join(':'))
+  expect(w.read(STORE) ?? '').not.toContain(SID)
+})

@@ -70,6 +70,20 @@ export function appendDotenv(text: string, key: string, value: string): string {
   return `${head}${key}=${quoted}${nl}`
 }
 
+// Remove the single-line entries the check picks, leaving every other line untouched by a single character.
+// A line is only removed when it is an entry of the file as a whole (not a line inside someone's multi-line value).
+export function dropDotenv(text: string, drop: (key: string, value: string) => boolean): { text: string; dropped: string[] } {
+  const top = new Set(parseDotenv(text).map(e => `${e.key}\u0000${e.value}`))
+  const dropped: string[] = []
+  const kept = text.split(/(?<=\n)/).filter(line => {
+    const one = parseDotenv(line)
+    if (one.length !== 1 || !top.has(`${one[0]!.key}\u0000${one[0]!.value}`) || !drop(one[0]!.key, one[0]!.value)) return true
+    dropped.push(one[0]!.key)
+    return false
+  })
+  return { text: kept.join(''), dropped }
+}
+
 // AWS credentials file (ini): aws_access_key_id / aws_secret_access_key / aws_session_token under each profile
 export function parseAwsCredentials(text: string): { label: string; value: string }[] {
   const out: { label: string; value: string }[] = []
