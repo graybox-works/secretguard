@@ -108,7 +108,7 @@ export const urlPassword = (value: string): string | undefined =>
   /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s:/@]*:([^\s@/]+)@/.exec(value)?.[1]
 
 const SECRET_KEY = /(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD|PASS|CREDENTIAL|CRED|SALT|SEED|MNEMONIC|PRIVATE|SIGNATURE|AUTH|COOKIE|SESSION|JWT|PEM|CERT|DSN|PIN|OTP|(?:^|_)PAT(?:_|$)|密码|口令|令牌|密钥|秘钥)/i
-const PLAIN_KEY = /(HOST|HOSTNAME|PORT|URL|URI|ENDPOINT|USER|USERNAME|NAME|ENV|MODE|REGION|ZONE|PATH|DIR|FILE|LEVEL|DEBUG|TIMEOUT|ENABLED|VERSION|DOMAIN|EMAIL|ADDR|ADDRESS|BUCKET|DATABASE|SCHEMA|PREFIX|_ID|_DB|TZ|LANG|LOCALE)$/i
+const PLAIN_KEY = /(HOST|HOSTNAME|PORT|URL|URI|ENDPOINT|USER|USERNAME|NAME|ENV|MODE|REGION|ZONE|PATH|DIR|FILE|LEVEL|DEBUG|TIMEOUT|ENABLED|VERSION|DOMAIN|EMAIL|ADDR|ADDRESS|BUCKET|DATABASE|SCHEMA|PREFIX|_IDS?|_DB|TZ|LANG|LOCALE)$/i
 const BENIGN = /^(true|false|yes|no|on|off|null|none|nil|undefined|localhost|development|production|staging|test|testing|debug|info|warn|error|default|changeme|change_me|password|secret|example|placeholder|todo|xxx+|\*+|0+|1+)$/i
 
 export const isSecretName = (key: string): boolean => SECRET_KEY.test(key)
@@ -119,10 +119,27 @@ export function worthGuarding(key: string, value: string, ruleSaysSecret: boolea
   if (value.length < 6 || BENIGN.test(value)) return false
   if (ruleSaysSecret) return true
   if (/^\$\{?[A-Za-z_]\w*\}?$/.test(value)) return false
-  const plainKey = PLAIN_KEY.test(key) && !/(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD)$/i.test(key.replace(/_?ID$/i, ''))
+  const plainKey = PLAIN_KEY.test(key) && !/(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PWD)$/i.test(key.replace(/_?IDS?$/i, ''))
   if (SECRET_KEY.test(key) && !plainKey) return true
   if (plainKey) return false
   return value.length >= 8 && !/^[a-z]+$/i.test(value) && !/^\d{1,7}$/.test(value) && !/^[\w.-]+\.[a-z]{2,}(:\d+)?$/i.test(value)
+}
+
+// Words in a variable name that say "secret" outright, as opposed to ones that merely often go with one (SESSION, AUTH, COOKIE, CERT, PIN ...)
+const STRONG_KEY = /(KEY|SECRET|TOKEN|PASSWORD|PASSWD|PASS|CREDENTIAL|CRED|PRIVATE|MNEMONIC|JWT|DSN|(?:^|_)PAT(?:_|$)|(?:^|_)PWD$|密码|口令|令牌|密钥|秘钥)/i
+const PATH_VALUE = /^(?:[A-Za-z]:[\\/]|\\\\|\/(?:tmp|var|usr|home|Users|private|run|mnt|opt|etc|dev|proc|snap|Library|Applications|Volumes|[A-Za-z])\/)/
+const UUID_LIST = /^(?:[\w.]{0,12}:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:[,;: ][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})*$/i
+
+// The process environment (unlike a file the project declares as holding secrets) is full of values that only sound secret: the working directory (PWD),
+// socket and authority file paths (SSH_AUTH_SOCK, XAUTHORITY), terminal and session ids (WT_SESSION, XDG_SESSION_TYPE, CLAUDE_CODE_..._SESSION_IDS).
+// They turn up in paths and in what agents hand back, and masking them breaks both. So a value from there counts only when a rule recognizes it,
+// or the name says secret outright and the value is not a path, or (for the softer names) the value itself is one long token that is not an id.
+export function envWorthGuarding(name: string, value: string, ruleSaysSecret: boolean): boolean {
+  if (!worthGuarding(name, value, ruleSaysSecret)) return false
+  if (ruleSaysSecret) return true
+  if (/^(?:OLD)?PWD$/i.test(name) || PATH_VALUE.test(value)) return false
+  if (STRONG_KEY.test(name)) return true
+  return value.length >= 20 && /^[A-Za-z0-9_+=.-]+$/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value) && !UUID_LIST.test(value)
 }
 
 export type Known = { start: number; end: number; label: string; value: string }

@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Engine } from './detect'
 import { baseOf, dirOf, pathKey, relTo, resolvePath, showPath, slash, tailOf } from './paths'
 import {
-  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding,
+  Registry, appendDotenv, hasPrivateKey, isSecretName, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, envWorthGuarding, worthGuarding,
 } from './registry'
 import type { EnvEntry } from './registry'
 import { loadRules, scanRules } from './rules'
@@ -159,7 +159,7 @@ async function readEnvSecrets($: E$, rules: RuleSet, win: boolean): Promise<{ va
         const value = line.slice(eq + 1)
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue
         const byRule = scanRules(rules, `${name}=${value}`).length > 0
-        if ((isSecretName(name) || byRule) && worthGuarding(name, value, byRule)) {
+        if ((isSecretName(name) || byRule) && envWorthGuarding(name, value, byRule)) {
           out.push({ value: urlPassword(value) ?? value, label: `环境变量 ${name}` })
         }
       }

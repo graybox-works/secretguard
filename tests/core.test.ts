@@ -5,7 +5,7 @@ import { brand, luhn, scanCards } from '../src/card'
 import { findAll, maskText, nameFor, randomLooking } from '../src/detect'
 import { addedLines, scanPatch } from '../src/gitscan'
 import { relTo, resolvePath, showPath } from '../src/paths'
-import { Registry, appendDotenv, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
+import { Registry, appendDotenv, envWorthGuarding, base64Fragments, parseAwsCredentials, parseDotenv, privateKeyLines, urlPassword, worthGuarding } from '../src/registry'
 import { entropy, goToJs, loadRules, scanRules, wordyIdentifier } from '../src/rules'
 import { fingerprint, sha256Hex } from '../src/sha256'
 import { commitShape, expandVars, fillBash, fillPowerShell, gitCall, globToRegExp, looksLikeGit, pushShape, readCandidates, simples } from '../src/shell'
@@ -499,4 +499,34 @@ test('UTF-16 text read as bytes (a NUL next to every character) is masked like p
   expect(out.replace(/\u0000/g, '')).not.toContain(gh)
   expect(out).toContain('[密钥: github-pat')
   expect(maskText(engine(), 'a\u0000b plain text with one stray NUL').text).toBe('a\u0000b plain text with one stray NUL')
+})
+
+test('identifiers and paths in the process environment are not registered as secrets; real ones still are', () => {
+  const AL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  const id = '0b6f3c1e-2a4d-4f8b-9c1d-7e5a3b2c1d0f'
+  const no: [string, string][] = [
+    ['CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS', `${id},${id.replace('0b', '1c')}`],
+    ['CLAUDE_CODE_SESSION_ID', id],
+    ['WT_SESSION', id],
+    ['ITERM_SESSION_ID', `w0t0p0:${id}`],
+    ['PWD', '/c/project/demo-app'],
+    ['OLDPWD', 'C:\\project\\demo-app'],
+    ['XDG_SESSION_TYPE', 'wayland'],
+    ['DESKTOP_SESSION', 'ubuntu'],
+    ['SESSION_MANAGER', 'local/host:@/tmp/.ICE-unix/1234,unix/host:/tmp/.ICE-unix/1234'],
+    ['SSH_AUTH_SOCK', '/tmp/ssh-XXXXabcdef/agent.12345'],
+    ['XAUTHORITY', '/run/user/1000/.mutter-Xwaylandauth.ABCDEF'],
+    ['GNOME_KEYRING_CONTROL', '/run/user/1000/keyring'],
+  ]
+  for (const [name, value] of no) expect(`${name}: ${envWorthGuarding(name, value, false)}`).toBe(`${name}: false`)
+  const yes: [string, string][] = [
+    ['DEMO_API_TOKEN', rnd(32, AL, 3)],
+    ['DB_PASSWORD', `hunter${rnd(4, AL, 4)}`],
+    ['DEMO_API_KEY', id],
+    ['DEMO_TEST_DSN', `postgres://app:${rnd(12, AL, 5)}@db.internal:5432/app`],
+    ['AOC_SESSION', rnd(96, '0123456789abcdef', 6)],
+    ['MYSQL_PWD', rnd(14, AL, 8)],
+  ]
+  for (const [name, value] of yes) expect(`${name}: ${envWorthGuarding(name, value, false)}`).toBe(`${name}: true`)
+  expect(envWorthGuarding('WT_SESSION', rnd(40, AL, 9), true)).toBe(true)
 })
